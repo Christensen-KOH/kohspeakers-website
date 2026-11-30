@@ -9,7 +9,6 @@ import About from './pages/About';
 import Book from './pages/Book';
 import Contact from './pages/Contact';
 import NotFound from './pages/NotFound';
-
 const Admin = lazy(() => import('./pages/Admin'));
 
 const TITLES: Record<string, string> = {
@@ -32,7 +31,8 @@ export default function App() {
   return (
     <Routes>
       {/* The full-screen player lives outside the site chrome */}
-      <Route path="/games/:gameId" element={<GamePlayer />} />
+      <Route path="/games/:gameId" element={<GamePlayer section="games" />} />
+      <Route path="/resources/:gameId" element={<GamePlayer section="resources" />} />
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="games" element={<Games />} />

@@ -4,39 +4,38 @@ import staticGames from 'virtual:static-games';
 import Icon from '../components/Icon';
 import { EmptyState } from '../components/ui';
 import { supabase } from '../lib/supabase';
-import type { ContentItem } from '../lib/types';
+import { fetchHtmlWithBase } from '../lib/bundleUploader';
+import { isPlayable, type ContentItem, type Section } from '../lib/types';
 
 type Source =
-  | { kind: 'src'; url: string; title: string }
-  | { kind: 'srcdoc'; html: string; url: string; title: string };
+  | { kind: 'src'; url: string; title: string; repoUrl: string | null }
+  | { kind: 'srcdoc'; html: string; sandbox: string; title: string; repoUrl: string | null };
 
+/** Single uploaded .html files: scripts run in an opaque origin (no access to the site's storage). */
+const SANDBOX_SINGLE = 'allow-scripts allow-pointer-lock allow-popups allow-forms allow-modals';
 /**
- * Supabase Storage serves uploaded .html as text/plain, so it cannot be framed
- * directly. Fetch the markup and render it via srcdoc in a sandboxed iframe,
- * with a <base> tag so any relative asset paths resolve next to the file.
+ * Multi-file bundles: allow-same-origin so games can use localStorage/IndexedDB and fetch their
+ * own assets. NOTE: this lets bundle scripts act with the site's origin — only publish code you trust.
  */
-async function loadUploadedHtml(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const html = await res.text();
-  const base = `<base href="${url.replace(/[^/]*$/, '')}">`;
-  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${base}`) : base + html;
-}
+const SANDBOX_BUNDLE = 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-pointer-lock';
 
-export default function GamePlayer() {
+export default function GamePlayer({ section = 'games' }: { section?: Section }) {
   const { gameId = '' } = useParams();
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [runId, setRunId] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const playerRef = useRef<HTMLDivElement>(null);
+  const back = section === 'games' ? { to: '/games', label: 'Back to Arcade' } : { to: '/resources', label: 'Back to Resources' };
 
   useEffect(() => {
     let cancelled = false;
+    setSource(null);
+    setError(null);
     async function load() {
-      if (gameId.startsWith('local-')) {
+      if (section === 'games' && gameId.startsWith('local-')) {
         const g = staticGames.find((s) => s.slug === gameId.slice(6));
-        if (g) setSource({ kind: 'src', url: g.url, title: g.title });
+        if (g) setSource({ kind: 'src', url: g.url, title: g.title, repoUrl: null });
         else setError('Game not found.');
         return;
       }
@@ -44,30 +43,37 @@ export default function GamePlayer() {
         .from('content_items')
         .select('*')
         .eq('id', gameId)
-        .eq('section', 'games')
+        .eq('section', section)
         .maybeSingle();
       if (cancelled) return;
       if (error || !data) {
-        setError('Game not found.');
+        setError('Not found.');
         return;
       }
       const item = data as ContentItem;
       try {
-        if (item.resource_type === 'html' && item.file_url) {
-          const html = await loadUploadedHtml(item.file_url);
-          if (!cancelled) setSource({ kind: 'srcdoc', html, url: item.file_url, title: item.title });
+        if (isPlayable(item) && item.file_url) {
+          const html = await fetchHtmlWithBase(item.file_url);
+          if (!cancelled)
+            setSource({
+              kind: 'srcdoc',
+              html,
+              sandbox: item.resource_type === 'bundle' ? SANDBOX_BUNDLE : SANDBOX_SINGLE,
+              title: item.title,
+              repoUrl: item.repo_url,
+            });
         } else {
-          setSource({ kind: 'src', url: item.file_url || item.external_url || '', title: item.title });
+          setSource({ kind: 'src', url: item.file_url || item.external_url || '', title: item.title, repoUrl: item.repo_url });
         }
       } catch {
-        if (!cancelled) setError('This game could not be loaded.');
+        if (!cancelled) setError('This activity could not be loaded.');
       }
     }
     load();
     return () => {
       cancelled = true;
     };
-  }, [gameId]);
+  }, [gameId, section]);
 
   useEffect(() => {
     if (source) document.title = `${source.title} | KOH Speakers`;
@@ -89,12 +95,12 @@ export default function GamePlayer() {
   return (
     <div className="player" ref={playerRef}>
       <div className="player-bar">
-        <Link to="/games" className="pbtn">
-          <Icon name="arrowLeft" /> <span className="pbtn-label">Back to Arcade</span>
+        <Link to={back.to} className="pbtn">
+          <Icon name="arrowLeft" /> <span className="pbtn-label">{back.label}</span>
         </Link>
         <span className="player-title">{source?.title ?? ''}</span>
         <div className="player-actions">
-          <button type="button" className="pbtn" onClick={() => setRunId((n) => n + 1)} disabled={!source} aria-label="Restart game">
+          <button type="button" className="pbtn" onClick={() => setRunId((n) => n + 1)} disabled={!source} aria-label="Restart">
             <Icon name="refresh" /> <span className="pbtn-label">Restart</span>
           </button>
           {canFullscreen && (
@@ -102,8 +108,13 @@ export default function GamePlayer() {
               <Icon name={isFullscreen ? 'minimize' : 'maximize'} /> <span className="pbtn-label">{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
             </button>
           )}
+          {source?.repoUrl && (
+            <a href={source.repoUrl} target="_blank" rel="noreferrer" className="pbtn" aria-label="View source on GitHub" title="View source on GitHub">
+              <Icon name="github" />
+            </a>
+          )}
           {source?.kind === 'src' && (
-            <a href={source.url} target="_blank" rel="noreferrer" className="pbtn" aria-label="Open in a new tab">
+            <a href={source.url} target="_blank" rel="noreferrer" className="pbtn" aria-label="Open in a new tab" title="Open in a new tab">
               <Icon name="external" />
             </a>
           )}
@@ -112,19 +123,19 @@ export default function GamePlayer() {
       <div className="player-stage">
         {error ? (
           <EmptyState icon="gamepad" title={error}>
-            <Link to="/games" className="btn btn-primary">Back to Arcade</Link>
+            <Link to={back.to} className="btn btn-primary">{back.label}</Link>
           </EmptyState>
         ) : !source ? (
           <div className="player-loading">
             <span className="spinner" />
-            Loading game…
+            Loading…
           </div>
         ) : source.kind === 'srcdoc' ? (
           <iframe
             key={runId}
             title={source.title}
             srcDoc={source.html}
-            sandbox="allow-scripts allow-pointer-lock allow-popups allow-forms allow-modals"
+            sandbox={source.sandbox}
             allow="fullscreen; autoplay; microphone; gamepad"
             allowFullScreen
           />

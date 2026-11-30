@@ -12,6 +12,7 @@ interface ArcadeGame {
   description: string | null;
   level: string;
   cover: string | null;
+  repoUrl: string | null;
 }
 
 export default function Games() {
@@ -27,6 +28,7 @@ export default function Games() {
         description: i.description,
         level: i.level,
         cover: i.cover_url,
+        repoUrl: i.repo_url,
       })),
       ...staticGames.map((g) => ({
         key: `local-${g.slug}`,
@@ -35,6 +37,7 @@ export default function Games() {
         description: null,
         level: 'All Levels',
         cover: null,
+        repoUrl: null,
       })),
     ],
     [items],
@@ -86,7 +89,7 @@ export default function Games() {
               <p className="result-count">{shown.length} game{shown.length === 1 ? '' : 's'}</p>
               <div className="content-grid">
                 {shown.map((g) => (
-                  <GameCard key={g.key} to={g.to} title={g.title} description={g.description} level={g.level} cover={g.cover} seed={g.key} />
+                  <GameCard key={g.key} to={g.to} title={g.title} description={g.description} level={g.level} cover={g.cover} seed={g.key} repoUrl={g.repoUrl} />
                 ))}
               </div>
             </>

@@ -3,23 +3,33 @@ import Icon from '../components/Icon';
 import { ResourceCard } from '../components/ContentCard';
 import { EmptyState, PageBanner, SkeletonCards } from '../components/ui';
 import { useContent } from '../lib/useContent';
-import { LEVELS, RESOURCE_TYPE_LABELS, type ResourceType } from '../lib/types';
+import { LEVELS, type ResourceType } from '../lib/types';
 
-const TYPE_TABS: ('all' | ResourceType)[] = ['all', 'pdf', 'audio', 'video', 'link'];
+type TypeTab = 'all' | 'pdf' | 'audio' | 'video' | 'interactive' | 'zip';
+
+const TYPE_TABS: { value: TypeTab; label: string; matches: ResourceType[] }[] = [
+  { value: 'all', label: 'All', matches: [] },
+  { value: 'pdf', label: 'PDF', matches: ['pdf'] },
+  { value: 'audio', label: 'Audio', matches: ['audio'] },
+  { value: 'video', label: 'Video', matches: ['video'] },
+  { value: 'interactive', label: 'Interactive Link', matches: ['link', 'html', 'bundle'] },
+  { value: 'zip', label: 'ZIP Archive', matches: ['zip'] },
+];
 
 export default function Resources() {
   const { items, loading, error } = useContent({ section: 'resources' });
   const [search, setSearch] = useState('');
   const [level, setLevel] = useState('All');
-  const [type, setType] = useState<'all' | ResourceType>('all');
+  const [type, setType] = useState<TypeTab>('all');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const matches = TYPE_TABS.find((t) => t.value === type)?.matches ?? [];
     return items.filter(
       (i) =>
         (!q || i.title.toLowerCase().includes(q) || (i.description ?? '').toLowerCase().includes(q)) &&
         (level === 'All' || i.level === level || i.level === 'All Levels') &&
-        (type === 'all' || i.resource_type === type),
+        (type === 'all' || matches.includes(i.resource_type)),
     );
   }, [items, search, level, type]);
 
@@ -51,14 +61,14 @@ export default function Resources() {
             <div className="tabs" role="tablist" aria-label="Resource type">
               {TYPE_TABS.map((t) => (
                 <button
-                  key={t}
+                  key={t.value}
                   type="button"
                   role="tab"
-                  aria-selected={type === t}
-                  className={`tab${type === t ? ' active' : ''}`}
-                  onClick={() => setType(t)}
+                  aria-selected={type === t.value}
+                  className={`tab${type === t.value ? ' active' : ''}`}
+                  onClick={() => setType(t.value)}
                 >
-                  {t === 'all' ? 'All' : RESOURCE_TYPE_LABELS[t]}
+                  {t.label}
                 </button>
               ))}
             </div>

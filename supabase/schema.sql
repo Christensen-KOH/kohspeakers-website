@@ -33,15 +33,24 @@ create table if not exists public.content_items (
   title         text not null,
   description   text,
   level         text not null default 'All Levels',
-  resource_type text not null check (resource_type in ('html', 'pdf', 'audio', 'video', 'link')),
-  file_url      text,          -- public URL of the uploaded file (Storage)
+  resource_type text not null,
+  file_url      text,          -- public URL of the uploaded file, or a bundle's entry file (Storage)
   file_path     text,          -- path inside the "materials" bucket (for deletes)
+  bundle_prefix text,          -- "bundles/<uuid>" folder for multi-file projects (for deletes)
+  repo_url      text,          -- GitHub source repository, if any
   external_url  text,          -- pasted link, used when no file is uploaded
   cover_url     text,
   cover_path    text,
   published     boolean not null default true
 );
 alter table public.content_items enable row level security;
+
+-- Migration for databases created before bundles/zip/GitHub support (safe to re-run).
+alter table public.content_items add column if not exists bundle_prefix text;
+alter table public.content_items add column if not exists repo_url text;
+alter table public.content_items drop constraint if exists content_items_resource_type_check;
+alter table public.content_items add constraint content_items_resource_type_check
+  check (resource_type in ('html', 'bundle', 'zip', 'pdf', 'audio', 'video', 'link'));
 
 drop policy if exists "public reads published content" on public.content_items;
 create policy "public reads published content" on public.content_items

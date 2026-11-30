@@ -517,6 +517,49 @@ p { color: var(--muted); }
 .dropzone.has-file { border-style: solid; border-color: var(--success); background: var(--success-50); }
 .dropzone.has-file .icon { color: var(--success); }
 
+/* Publish: source modes, bundle preview, repo card */
+.mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mode {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px;
+  border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface);
+  font-weight: 600; font-size: 0.85rem; color: var(--muted); text-align: center; transition: all var(--t);
+}
+.mode .icon { width: 22px; height: 22px; }
+.mode:hover { border-color: #93c5fd; color: var(--ink); }
+.mode.active { border-color: var(--primary); background: var(--primary-50); color: var(--primary-600); box-shadow: var(--ring); }
+@media (min-width: 520px) { .mode-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.choice:disabled { opacity: 0.5; cursor: not-allowed; }
+.choice .type-icon { width: 36px; height: 36px; border-radius: 10px; }
+.bundle-preview { border: 1px solid var(--border); border-radius: 12px; background: var(--bg); overflow: hidden; }
+.bundle-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.bundle-preview ul { list-style: none; padding: 8px 14px 10px; font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 0.8rem; color: var(--muted); display: grid; gap: 3px; }
+.bundle-preview li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bundle-preview li.entry { color: var(--success); font-weight: 600; }
+.bundle-preview li.more { color: var(--subtle); font-style: italic; }
+.tip { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--accent-50); color: #92400e; font-size: 0.88rem; }
+.tip .icon { margin-top: 2px; }
+.input-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.input-row input { flex: 1 1 220px; min-width: 0; }
+.repo-card { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.repo-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
+.repo-head a { color: var(--ink); word-break: break-all; }
+.alert-info { display: flex; align-items: center; gap: 10px; background: var(--primary-50); color: var(--primary-600); }
+.spinner-sm { width: 16px; height: 16px; border-width: 2px; border-color: rgba(37, 99, 235, 0.2); border-top-color: var(--primary); }
+
+/* GitHub source link on cards */
+.card-wrap { position: relative; display: flex; }
+.card-wrap > .content-card { flex: 1; }
+.repo-link {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: var(--pill);
+  color: var(--muted); border: 1px solid var(--border); background: var(--surface); transition: all var(--t);
+}
+.repo-link:hover { color: var(--ink); border-color: var(--ink); }
+.repo-float { position: absolute; right: 20px; bottom: 20px; z-index: 1; }
+.repo-inline { display: inline-flex; margin-left: 8px; color: var(--muted); vertical-align: middle; }
+.repo-inline:hover { color: var(--ink); }
+.t-bundle { background: var(--success-50); color: var(--success); }
+.t-zip { background: var(--accent-50); color: #d97706; }
+
 /* ───────────── Booking ───────────── */
 .book-grid { display: grid; gap: 28px; align-items: start; }
 @media (min-width: 960px) { .book-grid { grid-template-columns: 0.85fr 1.15fr; } .sticky-col { position: sticky; top: calc(var(--nav-h) + 20px); } }

@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { Session } from '@supabase/supabase-js';
 import Icon, { type IconName } from '../components/Icon';
 import Logo from '../components/Logo';
+import PublishForm from '../components/PublishForm';
 import { MATERIALS_BUCKET, supabase, supabaseConfigured } from '../lib/supabase';
+import { deleteBundleFolder } from '../lib/bundleUploader';
 import {
-  LEVELS,
   RESOURCE_TYPE_LABELS,
   itemUrl,
+  playerRoute,
   type Booking,
   type BookingStatus,
   type ContentItem,
-  type ResourceType,
   type Section,
 } from '../lib/types';
 
@@ -60,225 +61,7 @@ function SignIn() {
   );
 }
 
-/* ─────────────────────────── Drop zone ─────────────────────────── */
-
-function DropZone({
-  label,
-  hint,
-  accept,
-  file,
-  onFile,
-  icon = 'upload',
-}: {
-  label: string;
-  hint: string;
-  accept?: string;
-  file: File | null;
-  onFile: (f: File | null) => void;
-  icon?: IconName;
-}) {
-  const [drag, setDrag] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!file && inputRef.current) inputRef.current.value = '';
-  }, [file]);
-
-  function onDrop(e: DragEvent<HTMLLabelElement>) {
-    e.preventDefault();
-    setDrag(false);
-    const f = e.dataTransfer.files?.[0];
-    if (f) onFile(f);
-  }
-
-  return (
-    <label
-      className={`dropzone${drag ? ' drag' : ''}${file ? ' has-file' : ''}`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDrag(true);
-      }}
-      onDragLeave={() => setDrag(false)}
-      onDrop={onDrop}
-    >
-      <Icon name={file ? 'checkCircle' : icon} />
-      <strong>{file ? file.name : label}</strong>
-      <span className="hint">{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB · click to replace` : hint}</span>
-      <input ref={inputRef} type="file" accept={accept} onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
-    </label>
-  );
-}
-
-/* ─────────────────────────── Publish content ─────────────────────────── */
-
-type SourceKind = 'html' | 'pdf' | 'audio' | 'video' | 'link';
-
-const SOURCE_OPTIONS: { value: SourceKind; label: string; accept?: string }[] = [
-  { value: 'html', label: 'HTML game', accept: '.html,.htm,text/html' },
-  { value: 'pdf', label: 'PDF', accept: 'application/pdf,.pdf' },
-  { value: 'audio', label: 'Audio', accept: 'audio/*' },
-  { value: 'video', label: 'Video', accept: 'video/*' },
-  { value: 'link', label: 'External URL' },
-];
-
-function safeName(name: string) {
-  return name.toLowerCase().replace(/[^a-z0-9.\-_]+/g, '-').replace(/-+/g, '-');
-}
-
-async function uploadFile(file: File, folder: string) {
-  const path = `${folder}/${Date.now()}-${safeName(file.name)}`;
-  const { error } = await supabase.storage
-    .from(MATERIALS_BUCKET)
-    .upload(path, file, { contentType: file.type || undefined, upsert: false });
-  if (error) throw error;
-  const { data } = supabase.storage.from(MATERIALS_BUCKET).getPublicUrl(path);
-  return { path, url: data.publicUrl };
-}
-
-function PublishForm({ onPublished }: { onPublished: () => void }) {
-  const [kind, setKind] = useState<SourceKind>('html');
-  const [section, setSection] = useState<Section>('games');
-  const [file, setFile] = useState<File | null>(null);
-  const [cover, setCover] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const f = new FormData(form);
-    const externalUrl = String(f.get('external_url') ?? '').trim();
-
-    setBusy(true);
-    setMessage(null);
-    try {
-      let file_url: string | null = null;
-      let file_path: string | null = null;
-      if (kind === 'link') {
-        if (!/^https?:\/\//i.test(externalUrl)) throw new Error('Please paste a full URL starting with https://');
-      } else {
-        if (!file || file.size === 0) throw new Error('Please choose a file to upload.');
-        const up = await uploadFile(file, section);
-        file_url = up.url;
-        file_path = up.path;
-      }
-
-      let cover_url: string | null = null;
-      let cover_path: string | null = null;
-      if (cover && cover.size > 0) {
-        const up = await uploadFile(cover, 'covers');
-        cover_url = up.url;
-        cover_path = up.path;
-      }
-
-      const { error } = await supabase.from('content_items').insert({
-        section,
-        title: String(f.get('title') ?? '').trim(),
-        description: String(f.get('description') ?? '').trim() || null,
-        level: String(f.get('level') ?? 'All Levels'),
-        resource_type: kind as ResourceType,
-        file_url,
-        file_path,
-        external_url: kind === 'link' ? externalUrl : null,
-        cover_url,
-        cover_path,
-        published: f.get('published') === 'on',
-      });
-      if (error) throw error;
-
-      form.reset();
-      setFile(null);
-      setCover(null);
-      setMessage({ ok: true, text: 'Published! It now appears on the site.' });
-      onPublished();
-    } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Upload failed.' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const accept = SOURCE_OPTIONS.find((o) => o.value === kind)?.accept;
-
-  return (
-    <form className="card card-pad form" onSubmit={onSubmit}>
-      <h2 style={{ fontSize: '1.2rem' }}>Publish new content</h2>
-
-      <div className="form-section-title"><span className="step-num">1</span> Where should it appear?</div>
-      <div className="tabs" role="radiogroup" aria-label="Target tab">
-        {(['games', 'resources'] as Section[]).map((s) => (
-          <button key={s} type="button" role="radio" aria-checked={section === s} className={`tab${section === s ? ' active' : ''}`} onClick={() => setSection(s)}>
-            <Icon name={s === 'games' ? 'gamepad' : 'book'} /> {s === 'games' ? 'Games' : 'Resources'}
-          </button>
-        ))}
-      </div>
-
-      <div className="divider" />
-      <div className="form-section-title"><span className="step-num">2</span> Content</div>
-      <div className="pills" role="radiogroup" aria-label="Content type">
-        {SOURCE_OPTIONS.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={kind === o.value}
-            className={`pill${kind === o.value ? ' active' : ''}`}
-            onClick={() => {
-              setKind(o.value);
-              setFile(null);
-            }}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-      {kind === 'link' ? (
-        <div className="field">
-          <label htmlFor="pub-url">External URL</label>
-          <input id="pub-url" name="external_url" type="url" placeholder="https://…" required />
-        </div>
-      ) : (
-        <DropZone
-          label="Drag & drop your file here"
-          hint={`or click to browse · ${SOURCE_OPTIONS.find((o) => o.value === kind)?.label}`}
-          accept={accept}
-          file={file}
-          onFile={setFile}
-        />
-      )}
-
-      <div className="divider" />
-      <div className="form-section-title"><span className="step-num">3</span> Details</div>
-      <div className="field">
-        <label htmlFor="pub-title">Title</label>
-        <input id="pub-title" name="title" type="text" required maxLength={120} />
-      </div>
-      <div className="field">
-        <label htmlFor="pub-desc">Description</label>
-        <textarea id="pub-desc" name="description" rows={3} maxLength={600} />
-      </div>
-      <div className="field">
-        <label htmlFor="pub-level">Level</label>
-        <select id="pub-level" name="level" defaultValue="All Levels">
-          {LEVELS.map((l) => (
-            <option key={l} value={l}>{l}</option>
-          ))}
-        </select>
-      </div>
-      <div className="field">
-        <span className="field-label">Cover image (optional)</span>
-        <DropZone label="Add a cover image" hint="16:9 works best · JPG, PNG or WebP" accept="image/*" file={cover} onFile={setCover} icon="image" />
-      </div>
-      <label className="check">
-        <input type="checkbox" name="published" defaultChecked /> Publish immediately
-      </label>
-      {message && <p className={`alert ${message.ok ? 'alert-success' : 'alert-error'}`} role="status">{message.text}</p>}
-      <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy}>
-        <Icon name="upload" /> {busy ? 'Uploading…' : 'Publish'}
-      </button>
-    </form>
-  );
-}
+/* ─────────────────────────── Library ─────────────────────────── */
 
 function ContentTable({
   items,
@@ -299,6 +82,12 @@ function ContentTable({
 
   async function remove(item: ContentItem) {
     if (!window.confirm(`Delete "${item.title}" permanently? This also deletes its uploaded files.`)) return;
+    try {
+      if (item.bundle_prefix) await deleteBundleFolder(item.bundle_prefix);
+    } catch (err) {
+      onError(`Could not delete the project files: ${err instanceof Error ? err.message : 'unknown error'}`);
+      return;
+    }
     const paths = [item.file_path, item.cover_path].filter((p): p is string => Boolean(p));
     if (paths.length) await supabase.storage.from(MATERIALS_BUCKET).remove(paths);
     const { error } = await supabase.from('content_items').delete().eq('id', item.id);
@@ -339,7 +128,12 @@ function ContentTable({
               {shown.map((item) => (
                 <tr key={item.id}>
                   <td className="title-cell">
-                    <a href={item.section === 'games' ? `/games/${item.id}` : itemUrl(item)} target="_blank" rel="noreferrer">{item.title}</a>
+                    <a href={playerRoute(item) ?? itemUrl(item)} target="_blank" rel="noreferrer">{item.title}</a>
+                    {item.repo_url && (
+                      <a href={item.repo_url} target="_blank" rel="noreferrer" className="repo-inline" aria-label="GitHub source">
+                        <Icon name="github" />
+                      </a>
+                    )}
                   </td>
                   <td className="capitalize">{item.section}</td>
                   <td>{RESOURCE_TYPE_LABELS[item.resource_type]}</td>
