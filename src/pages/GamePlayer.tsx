@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import staticGames from 'virtual:static-games';
+import Icon from '../components/Icon';
+import { EmptyState } from '../components/ui';
 import { supabase } from '../lib/supabase';
 import type { ContentItem } from '../lib/types';
 
@@ -25,6 +27,9 @@ export default function GamePlayer() {
   const { gameId = '' } = useParams();
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [runId, setRunId] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const playerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,25 +73,55 @@ export default function GamePlayer() {
     if (source) document.title = `${source.title} | KOH Speakers`;
   }, [source]);
 
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else playerRef.current?.requestFullscreen?.().catch(() => {});
+  }
+
+  const canFullscreen = typeof document !== 'undefined' && document.fullscreenEnabled;
+
   return (
-    <div className="player">
+    <div className="player" ref={playerRef}>
       <div className="player-bar">
-        <Link to="/games" className="player-back">← Back to Games</Link>
+        <Link to="/games" className="pbtn">
+          <Icon name="arrowLeft" /> <span className="pbtn-label">Back to Arcade</span>
+        </Link>
         <span className="player-title">{source?.title ?? ''}</span>
-        {source?.kind === 'src' && (
-          <a href={source.url} target="_blank" rel="noreferrer" className="player-open" aria-label="Open in a new tab">↗</a>
-        )}
+        <div className="player-actions">
+          <button type="button" className="pbtn" onClick={() => setRunId((n) => n + 1)} disabled={!source} aria-label="Restart game">
+            <Icon name="refresh" /> <span className="pbtn-label">Restart</span>
+          </button>
+          {canFullscreen && (
+            <button type="button" className="pbtn" onClick={toggleFullscreen} aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}>
+              <Icon name={isFullscreen ? 'minimize' : 'maximize'} /> <span className="pbtn-label">{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
+            </button>
+          )}
+          {source?.kind === 'src' && (
+            <a href={source.url} target="_blank" rel="noreferrer" className="pbtn" aria-label="Open in a new tab">
+              <Icon name="external" />
+            </a>
+          )}
+        </div>
       </div>
       <div className="player-stage">
         {error ? (
-          <div className="empty-card">
-            <p>{error}</p>
-            <Link to="/games" className="cta-button">Back to Games</Link>
-          </div>
+          <EmptyState icon="gamepad" title={error}>
+            <Link to="/games" className="btn btn-primary">Back to Arcade</Link>
+          </EmptyState>
         ) : !source ? (
-          <p className="player-loading">Loading…</p>
+          <div className="player-loading">
+            <span className="spinner" />
+            Loading game…
+          </div>
         ) : source.kind === 'srcdoc' ? (
           <iframe
+            key={runId}
             title={source.title}
             srcDoc={source.html}
             sandbox="allow-scripts allow-pointer-lock allow-popups allow-forms allow-modals"
@@ -94,7 +129,7 @@ export default function GamePlayer() {
             allowFullScreen
           />
         ) : (
-          <iframe title={source.title} src={source.url} allow="fullscreen; autoplay; microphone; gamepad" allowFullScreen />
+          <iframe key={runId} title={source.title} src={source.url} allow="fullscreen; autoplay; microphone; gamepad" allowFullScreen />
         )}
       </div>
     </div>

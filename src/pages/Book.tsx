@@ -1,8 +1,9 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import Icon, { type IconName } from '../components/Icon';
+import { FaqAccordion } from '../components/ui';
 import { supabase, supabaseConfigured } from '../lib/supabase';
-
-type Tutor = 'Christensen' | 'Maria';
+import { FAQ, MENTORS, type TutorId } from '../data/site';
 
 interface BookingSummary {
   tutor: string;
@@ -13,61 +14,61 @@ interface BookingSummary {
   goal: string;
 }
 
-const FAQ = [
-  ['How much does a session cost', 'An individual session costs 20$/h while a group session costs 10$/h'],
-  [
-    'Do you work with all ages ?',
-    'Although we accept students of all ages, Christensen has more experience working with teenagers and adults while Maria works more with children',
-  ],
-  [
-    'Do you have in person programs?',
-    'We work both online and in person. You are welcome to visit our office in Abidjan, plateau, cite administrative',
-  ],
-  ['What platforms do you use for lessons?', 'We primarily use Zoom and Google Meet, but we can accommodate other platforms if needed.'],
-  [
-    'Do you provide learning materials?',
-    'Yes! We provide custom-made slides, vocabulary lists, and interactive tools tailored to your specific focus area.',
-  ],
+const EXPECT: { icon: IconName; title: string; text: string }[] = [
+  { icon: 'chat', title: 'A relaxed conversation', text: 'We get to know you, your goals and how you like to learn.' },
+  { icon: 'award', title: 'A quick level check', text: 'A friendly assessment of your speaking, listening and vocabulary.' },
+  { icon: 'book', title: 'Your personal plan', text: 'A clear path with custom materials and games matched to your level.' },
+  { icon: 'clock', title: 'Confirmed within 24 hours', text: 'We reply by email to confirm the final time slot.' },
 ];
+
+const CONFETTI_COLORS = ['#2563eb', '#f59e0b', '#16a34a', '#ec4899', '#8b5cf6'];
 
 function Confirmation({ summary }: { summary: BookingSummary }) {
   return (
-    <div className="confirmation-container">
-      <div className="success-card">
-        <div className="success-icon">✔</div>
-        <h1>Request Received!</h1>
-        <p>Thank you for reaching out. We will get in touch with you within 24 hours to confirm your lesson details.</p>
-        <div id="booking-details">
-          <h3>Your Booking Summary:</h3>
-          <ul>
-            <li><strong>Name:</strong> {summary.name}</li>
-            <li><strong>Email:</strong> {summary.email}</li>
-            <li><strong>Mentor:</strong> {summary.tutor}</li>
-            <li><strong>English Level:</strong> <span className="capitalize">{summary.level}</span></li>
-            <li><strong>Requested Time:</strong> {new Date(summary.lessonTime).toLocaleString()}</li>
-            <li><strong>Goal:</strong> <em>"{summary.goal}"</em></li>
-          </ul>
-        </div>
-        <div className="confirmation-cta">
-          <Link to="/" className="cta-button">Return to Home</Link>
+    <section className="section">
+      <div className="container">
+        <div className="card success">
+          <div className="confetti" aria-hidden="true">
+            {Array.from({ length: 28 }, (_, i) => (
+              <i
+                key={i}
+                style={{
+                  left: `${(i * 37) % 100}%`,
+                  background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+                  animationDelay: `${(i % 7) * 0.12}s`,
+                }}
+              />
+            ))}
+          </div>
+          <span className="success-icon"><Icon name="check" /></span>
+          <h1 style={{ fontSize: '2rem' }}>Request received!</h1>
+          <p style={{ marginTop: 10 }}>
+            Thank you, {summary.name.split(' ')[0]}. We will get in touch within 24 hours to confirm your lesson details.
+          </p>
+          <dl className="summary">
+            <div><dt>Name</dt><dd>{summary.name}</dd></div>
+            <div><dt>Email</dt><dd>{summary.email}</dd></div>
+            <div><dt>Mentor</dt><dd>{summary.tutor}</dd></div>
+            <div><dt>English level</dt><dd className="capitalize">{summary.level}</dd></div>
+            <div><dt>Requested time</dt><dd>{new Date(summary.lessonTime).toLocaleString()}</dd></div>
+            <div><dt>Goal</dt><dd>“{summary.goal}”</dd></div>
+          </dl>
+          <div className="hero-ctas" style={{ justifyContent: 'center', marginTop: 0 }}>
+            <Link to="/" className="btn btn-secondary">Return to Home</Link>
+            <Link to="/games" className="btn btn-primary"><Icon name="gamepad" /> Play while you wait</Link>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
 export default function Book() {
   const [params] = useSearchParams();
-  const [tutor, setTutor] = useState<Tutor>(params.get('tutor') === 'Maria' ? 'Maria' : 'Christensen');
+  const [tutor, setTutor] = useState<TutorId>(params.get('tutor') === 'Maria' ? 'Maria' : 'Christensen');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<BookingSummary | null>(null);
-  const formRef = useRef<HTMLDivElement>(null);
-
-  function choose(t: Tutor) {
-    setTutor(t);
-    formRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -105,133 +106,120 @@ export default function Book() {
 
   if (summary) return <Confirmation summary={summary} />;
 
+  const mentor = MENTORS.find((m) => m.id === tutor) ?? MENTORS[0];
+
   return (
     <>
-      <section className="booking-welcome">
-        <h1>Ready to Find Your Voice?</h1>
-        <p>
-          Whether you are prepping for a promotion in the engineering field or just want to speak more naturally during
-          your travels, KOH Speakers has a path for you. Choose the mentor that best fits your goals.
-        </p>
-      </section>
-
-      <section className="mentor-grid">
-        <div className="mentor-card">
-          <img src="/images/profile.webp" loading="lazy" alt="Christensen KOH" />
-          <h2>Christensen</h2>
-          <p className="tagline">The Technical Specialist</p>
-          <ul>
-            <li><strong>Specialty:</strong> Business &amp; Technical English, Interview Prep.</li>
-            <li><strong>Experience:</strong> Mechanical Engineer and Software Developer.</li>
-            <li><strong>Skills:</strong> Specialized vocabulary for tech and maritime professionals, French-to-English transitions.</li>
-            <li><strong>Preferred Audience:</strong> Engineers, IT students, and professionals aiming for career growth.</li>
-          </ul>
-          <button type="button" className="cta-button" onClick={() => choose('Christensen')}>Book with Christensen</button>
-        </div>
-
-        <div className="mentor-card">
-          <img src="/images/mifa.webp" loading="lazy" alt="Maria KOH" />
-          <h2>Maria</h2>
-          <p className="tagline">The Confidence Architect</p>
-          <ul>
-            <li><strong>Specialty:</strong> Conversational Fluency &amp; General English.</li>
-            <li><strong>Experience:</strong> Professional Language Tutor with a passion for educational joy.</li>
-            <li><strong>Skills:</strong> Building speaking confidence, natural pronunciation, and creative language games.</li>
-            <li><strong>Preferred Audience:</strong> Beginners, travelers, and students looking for a relaxed, fun environment.</li>
-          </ul>
-          <button type="button" className="cta-button" onClick={() => choose('Maria')}>Book with Maria</button>
+      <section className="page-banner">
+        <div className="container">
+          <span className="eyebrow"><span className="eyebrow-dot" /> Trial lessons available</span>
+          <h1>Book a Lesson</h1>
+          <p>Prepping for a promotion, an exam, or your next trip? Tell us your goal and we’ll build the path.</p>
         </div>
       </section>
 
-      <div className="booking-container" ref={formRef}>
-        <section className="form-header">
-          <h2>Secure Your Spot</h2>
-          <p>Complete the details below to start your journey toward English fluency.</p>
-        </section>
+      <section className="section-tight" style={{ paddingTop: 0 }}>
+        <div className="container book-grid">
+          <aside className="card card-pad sticky-col">
+            <div className="mentor-mini">
+              <img src={mentor.photo} alt={mentor.name} />
+              <div>
+                <span className="mentor-role">{mentor.role}</span>
+                <h3>Lesson with {mentor.name}</h3>
+                <p style={{ fontSize: '0.88rem' }}>{mentor.focus}</p>
+              </div>
+            </div>
+            <div className="divider" style={{ margin: '22px 0 0' }} />
+            <h3 style={{ marginTop: 22 }}>What to expect in your first lesson</h3>
+            <ul className="expect-list">
+              {EXPECT.map((x) => (
+                <li key={x.title}>
+                  <span className="type-icon t-link"><Icon name={x.icon} /></span>
+                  <div>
+                    <strong>{x.title}</strong>
+                    <p>{x.text}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="price-row">
+              <div className="price"><strong>$20</strong><small>per hour · individual</small></div>
+              <div className="price"><strong>$10</strong><small>per hour · group</small></div>
+            </div>
+          </aside>
 
-        <form className="styled-form" onSubmit={onSubmit}>
-          <div className="form-section">
-            <span className="field-label">Selected Mentor</span>
-            <div className="tutor-toggle" role="radiogroup" aria-label="Selected Mentor">
-              {(['Christensen', 'Maria'] as Tutor[]).map((t) => (
+          <form className="card card-pad form" onSubmit={onSubmit}>
+            <div className="form-section-title"><span className="step-num">1</span> Choose your mentor</div>
+            <div className="choice-grid" role="radiogroup" aria-label="Selected mentor">
+              {MENTORS.map((m) => (
                 <button
-                  key={t}
+                  key={m.id}
                   type="button"
                   role="radio"
-                  aria-checked={tutor === t}
-                  className={tutor === t ? 'active' : ''}
-                  onClick={() => setTutor(t)}
+                  aria-checked={tutor === m.id}
+                  className={`choice${tutor === m.id ? ' active' : ''}`}
+                  onClick={() => setTutor(m.id)}
                 >
-                  {t}
+                  <img src={m.photo} alt="" />
+                  <span>
+                    <strong>{m.name}</strong>
+                    <small>{m.role}</small>
+                  </span>
                 </button>
               ))}
             </div>
-          </div>
 
-          <div className="form-grid">
-            <div className="form-group">
-              <label htmlFor="student-name">Full Name</label>
-              <input type="text" id="student-name" name="name" placeholder="John Doe" required />
+            <div className="divider" />
+            <div className="form-section-title"><span className="step-num">2</span> Your details</div>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="student-name">Full name</label>
+                <input type="text" id="student-name" name="name" placeholder="John Doe" autoComplete="name" required />
+              </div>
+              <div className="field">
+                <label htmlFor="student-email">Email address</label>
+                <input type="email" id="student-email" name="email" placeholder="john@example.com" autoComplete="email" required />
+              </div>
             </div>
-            <div className="form-group">
-              <label htmlFor="student-email">Email Address</label>
-              <input type="email" id="student-email" name="email" placeholder="john@example.com" required />
+
+            <div className="divider" />
+            <div className="form-section-title"><span className="step-num">3</span> Your lesson</div>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="lesson-date">Preferred date &amp; time</label>
+                <input type="datetime-local" id="lesson-date" name="lesson-time" required />
+                <small>We confirm the final slot based on availability.</small>
+              </div>
+              <div className="field">
+                <label htmlFor="english-level">Current English level</label>
+                <select id="english-level" name="level" defaultValue="beginner">
+                  <option value="beginner">Beginner</option>
+                  <option value="intermediate">Intermediate</option>
+                  <option value="advanced">Advanced</option>
+                </select>
+              </div>
             </div>
-          </div>
+            <div className="field">
+              <label htmlFor="goal">Primary learning goal</label>
+              <textarea id="goal" name="goal" rows={3} placeholder="e.g., Prepping for a promotion interview or traveling to Europe…" required />
+            </div>
 
-          <div className="form-section">
-            <label htmlFor="lesson-date">Preferred Lesson Date &amp; Time</label>
-            <input type="datetime-local" id="lesson-date" name="lesson-time" required />
-            <small>We will confirm the final slot based on availability.</small>
-          </div>
+            {error && <p className="alert alert-error" role="alert">{error}</p>}
 
-          <div className="form-section">
-            <label htmlFor="english-level">Current English Level</label>
-            <select id="english-level" name="level" defaultValue="beginner">
-              <option value="beginner">Beginner</option>
-              <option value="intermediate">Intermediate</option>
-              <option value="advanced">Advanced</option>
-            </select>
-          </div>
-
-          <div className="form-section">
-            <label htmlFor="goal">Primary Learning Goal</label>
-            <textarea
-              id="goal"
-              name="goal"
-              rows={3}
-              placeholder="e.g., Prepping for a promotion interview or traveling to Europe..."
-              required
-            />
-          </div>
-
-          {error && <p className="form-error" role="alert">{error}</p>}
-
-          <button type="submit" disabled={submitting}>
-            {submitting ? 'Sending…' : 'Confirm Booking Request'}
-          </button>
-        </form>
-      </div>
-
-      <section className="social-proof">
-        <div className="reviews-container">
-          <h2>Success Stories</h2>
-          <div className="review-item">
-            <img src="/images/avito-review-1.png" loading="lazy" alt="Student reviews of Christensen on Avito" />
-          </div>
-          <div className="review-item">
-            <img src="/images/avito-review-2.png" loading="lazy" alt="More student reviews of Christensen on Avito" />
-          </div>
+            <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={submitting}>
+              {submitting ? 'Sending…' : 'Confirm Booking Request'} {!submitting && <Icon name="arrowRight" />}
+            </button>
+            <p className="hint center">No payment now — we’ll confirm details with you by email.</p>
+          </form>
         </div>
+      </section>
 
-        <div className="faq-container">
-          <h2>Frequently Asked Questions</h2>
-          {FAQ.map(([q, a]) => (
-            <details key={q}>
-              <summary>{q}</summary>
-              <p>{a}</p>
-            </details>
-          ))}
+      <section className="section">
+        <div className="container">
+          <div className="section-head">
+            <h2>Questions before you book?</h2>
+          </div>
+          <FaqAccordion items={FAQ} />
         </div>
       </section>
     </>

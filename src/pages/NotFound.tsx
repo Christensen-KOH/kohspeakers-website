@@ -1,13 +1,15 @@
 import { Link } from 'react-router-dom';
+import { EmptyState } from '../components/ui';
 
 export default function NotFound() {
   return (
-    <section className="empty-card">
-      <h1>Page not found</h1>
-      <p>That page doesn’t exist.</p>
-      <Link to="/" className="cta-button">
-        Return to Home
-      </Link>
+    <section className="section">
+      <div className="container">
+        <EmptyState icon="search" title="Page not found">
+          <p>That page doesn’t exist or has moved.</p>
+          <Link to="/" className="btn btn-primary">Return to Home</Link>
+        </EmptyState>
+      </div>
     </section>
   );
 }

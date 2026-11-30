@@ -1,49 +1,98 @@
-import { Link } from 'react-router-dom';
+import { useMemo, useState } from 'react';
 import staticGames from 'virtual:static-games';
-import ContentCard from '../components/ContentCard';
+import { GameCard } from '../components/ContentCard';
+import { EmptyState, PageBanner, SkeletonCards } from '../components/ui';
 import { useContent } from '../lib/useContent';
+import { LEVELS } from '../lib/types';
+
+interface ArcadeGame {
+  key: string;
+  to: string;
+  title: string;
+  description: string | null;
+  level: string;
+  cover: string | null;
+}
 
 export default function Games() {
   const { items, loading, error } = useContent({ section: 'games' });
-  const isEmpty = !loading && items.length === 0 && staticGames.length === 0;
+  const [level, setLevel] = useState('All');
+
+  const games = useMemo<ArcadeGame[]>(
+    () => [
+      ...items.map((i) => ({
+        key: i.id,
+        to: `/games/${i.id}`,
+        title: i.title,
+        description: i.description,
+        level: i.level,
+        cover: i.cover_url,
+      })),
+      ...staticGames.map((g) => ({
+        key: `local-${g.slug}`,
+        to: `/games/local-${g.slug}`,
+        title: g.title,
+        description: null,
+        level: 'All Levels',
+        cover: null,
+      })),
+    ],
+    [items],
+  );
+
+  const shown = level === 'All' ? games : games.filter((g) => g.level === level || g.level === 'All Levels');
 
   return (
     <>
-      <section className="page-intro">
-        <h1>Games Arcade</h1>
-        <p>Practice your English while you play. Pick a game to start — it opens full screen.</p>
+      <PageBanner eyebrow="Free to play · No sign-up" title="Games Arcade" dark>
+        <p>Practice vocabulary, listening and speaking while you play. Every game opens full screen.</p>
+      </PageBanner>
+
+      <section className="section-tight">
+        <div className="container">
+          <div className="toolbar">
+            <div className="filter-row">
+              <span className="filter-label">Level</span>
+              <div className="pills" role="group" aria-label="Filter by level">
+                {['All', ...LEVELS.filter((l) => l !== 'All Levels')].map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    className={`pill${level === l ? ' active' : ''}`}
+                    aria-pressed={level === l}
+                    onClick={() => setLevel(l)}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {error && <p className="alert alert-error" style={{ marginBottom: 20 }}>Some games could not be loaded right now.</p>}
+
+          {loading ? (
+            <SkeletonCards count={6} />
+          ) : games.length === 0 ? (
+            <EmptyState icon="gamepad" title="No games yet">
+              <p>New English games are being built. Check back soon!</p>
+            </EmptyState>
+          ) : shown.length === 0 ? (
+            <EmptyState icon="search" title="No games at this level yet">
+              <button type="button" className="btn btn-secondary" onClick={() => setLevel('All')}>Show all games</button>
+            </EmptyState>
+          ) : (
+            <>
+              <p className="result-count">{shown.length} game{shown.length === 1 ? '' : 's'}</p>
+              <div className="content-grid">
+                {shown.map((g) => (
+                  <GameCard key={g.key} to={g.to} title={g.title} description={g.description} level={g.level} cover={g.cover} seed={g.key} />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
       </section>
-
-      {loading && <p className="center muted">Loading games…</p>}
-      {error && <p className="center form-error">Could not load games right now.</p>}
-
-      {isEmpty ? (
-        <div className="empty-card">
-          <span className="empty-icon" aria-hidden="true">🎮</span>
-          <h2>No games yet</h2>
-          <p>New English games are being built. Check back soon!</p>
-        </div>
-      ) : (
-        <div className="content-grid">
-          {items.map((item) => (
-            <ContentCard key={item.id} item={item} />
-          ))}
-          {staticGames.map((g) => (
-            <Link key={g.slug} to={`/games/local-${g.slug}`} className="content-card">
-              <div className="content-cover">
-                <span className="content-icon" aria-hidden="true">🎮</span>
-              </div>
-              <div className="content-body">
-                <div className="content-tags">
-                  <span className="tag-pill">Game</span>
-                </div>
-                <h3>{g.title}</h3>
-                <span className="content-action">Play ▶</span>
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
     </>
   );
 }
