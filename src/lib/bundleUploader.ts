@@ -243,15 +243,46 @@ export async function deleteBundleFolder(bundlePrefix: string): Promise<void> {
  * Fetch the HTML and add a <base> pointing at its folder so relative CSS/JS/asset/fetch
  * requests resolve against the bundle in Storage.
  */
-export async function fetchHtmlWithBase(entryUrl: string): Promise<string> {
+export async function fetchHtmlWithBase(entryUrl: string, extraHead = ''): Promise<string> {
   const res = await fetch(entryUrl);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const html = await res.text();
-  const base = `<base href="${entryUrl.replace(/[^/]*$/, '')}">`;
-  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}${base}`);
-  if (/<!doctype[^>]*>/i.test(html)) return html.replace(/<!doctype[^>]*>/i, (m) => `${m}${base}`);
-  return base + html;
+  // extraHead goes first so shims run before any of the page's own scripts.
+  const inject = `${extraHead}<base href="${entryUrl.replace(/[^/]*$/, '')}">`;
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}${inject}`);
+  if (/<!doctype[^>]*>/i.test(html)) return html.replace(/<!doctype[^>]*>/i, (m) => `${m}${inject}`);
+  return inject + html;
 }
+
+/**
+ * For frames sandboxed WITHOUT allow-same-origin: touching window.localStorage/sessionStorage throws
+ * a SecurityError there, which crashes many games. This replaces them with in-memory Storage
+ * look-alikes (data lasts until the frame reloads). Supports getItem/setItem/… and `storage.key = v`.
+ */
+export const STORAGE_SHIM = `<script>(function(){
+  function make(){
+    var d=Object.create(null);
+    var api={
+      getItem:function(k){k=String(k);return k in d?d[k]:null;},
+      setItem:function(k,v){d[String(k)]=String(v);},
+      removeItem:function(k){delete d[String(k)];},
+      clear:function(){for(var k in d)delete d[k];},
+      key:function(i){var ks=Object.keys(d);return i>=0&&i<ks.length?ks[i]:null;}
+    };
+    return new Proxy(api,{
+      get:function(t,p){if(p==='length')return Object.keys(d).length;if(p in t)return t[p];return typeof p==='string'&&p in d?d[p]:undefined;},
+      set:function(t,p,v){if(p in t)return false;d[String(p)]=String(v);return true;},
+      deleteProperty:function(t,p){delete d[String(p)];return true;},
+      has:function(t,p){return p in t||p in d;},
+      ownKeys:function(){return Object.keys(d);},
+      getOwnPropertyDescriptor:function(t,p){return p in d?{value:d[p],writable:true,enumerable:true,configurable:true}:undefined;}
+    });
+  }
+  ['localStorage','sessionStorage'].forEach(function(name){
+    try{var s=window[name];s.setItem('__koh_probe__','1');s.removeItem('__koh_probe__');return;}catch(e){}
+    try{Object.defineProperty(window,name,{value:make(),configurable:true,enumerable:true});}catch(e){}
+  });
+})();</script>`;
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;

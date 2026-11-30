@@ -57,6 +57,22 @@ try {
   assert.equal(g.parseGitHubUrl('https://gitlab.com/o/r'), null);
   assert.equal(g.parseGitHubUrl('not a url'), null);
 
+  // Trust by GitHub owner (local uploads have no repo_url → trusted)
+  const t = await server.ssrLoadModule('/src/lib/trust.ts');
+  assert.equal(t.isTrustedSource(null), true);
+  assert.equal(t.isTrustedSource('https://github.com/Christensen-KOH/some-game'), true);
+  assert.equal(t.isTrustedSource('https://github.com/christensen-koh/some-game/tree/main/dist'), true);
+  assert.equal(t.isTrustedSource('https://github.com/someone-else/game'), false);
+  assert.equal(t.isTrustedSource('not a url'), false);
+
+  // Shim + base are injected at the very top of <head>
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('<!doctype html><html><head><script src="a.js"></script></head></html>');
+  const injected = await b.fetchHtmlWithBase('https://x.supabase.co/storage/v1/object/public/materials/bundles/u/index.html', b.STORAGE_SHIM);
+  globalThis.fetch = origFetch;
+  assert.ok(injected.indexOf('localStorage') < injected.indexOf('a.js'), 'shim must run before page scripts');
+  assert.match(injected, /<base href="https:\/\/x\.supabase\.co\/storage\/v1\/object\/public\/materials\/bundles\/u\/">/);
+
   // Live public repo (static site)
   if (!process.argv.includes('--offline')) {
     const info = await g.fetchRepoInfo(g.parseGitHubUrl('https://github.com/mdn/beginner-html-site'));

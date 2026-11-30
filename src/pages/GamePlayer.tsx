@@ -4,7 +4,8 @@ import staticGames from 'virtual:static-games';
 import Icon from '../components/Icon';
 import { EmptyState } from '../components/ui';
 import { supabase } from '../lib/supabase';
-import { fetchHtmlWithBase } from '../lib/bundleUploader';
+import { fetchHtmlWithBase, STORAGE_SHIM } from '../lib/bundleUploader';
+import { isTrustedSource } from '../lib/trust';
 import { isPlayable, type ContentItem, type Section } from '../lib/types';
 
 type Source =
@@ -14,10 +15,13 @@ type Source =
 /** Single uploaded .html files: scripts run in an opaque origin (no access to the site's storage). */
 const SANDBOX_SINGLE = 'allow-scripts allow-pointer-lock allow-popups allow-forms allow-modals';
 /**
- * Multi-file bundles: allow-same-origin so games can use localStorage/IndexedDB and fetch their
- * own assets. NOTE: this lets bundle scripts act with the site's origin — only publish code you trust.
+ * Trusted bundles (local Folder/ZIP uploads, or GitHub repos owned by a trusted account):
+ * allow-same-origin so games can save progress in localStorage/IndexedDB.
+ * This lets their scripts act with the site's origin, which is why it's limited to trusted sources.
  */
-const SANDBOX_BUNDLE = 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-pointer-lock';
+const SANDBOX_TRUSTED = 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-pointer-lock';
+/** Third-party GitHub bundles: opaque origin, plus an in-memory storage shim so they don't crash. */
+const SANDBOX_UNTRUSTED = 'allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock';
 
 export default function GamePlayer({ section = 'games' }: { section?: Section }) {
   const { gameId = '' } = useParams();
@@ -53,12 +57,15 @@ export default function GamePlayer({ section = 'games' }: { section?: Section })
       const item = data as ContentItem;
       try {
         if (isPlayable(item) && item.file_url) {
-          const html = await fetchHtmlWithBase(item.file_url);
+          const trusted = item.resource_type === 'bundle' && isTrustedSource(item.repo_url);
+          const sandbox = item.resource_type !== 'bundle' ? SANDBOX_SINGLE : trusted ? SANDBOX_TRUSTED : SANDBOX_UNTRUSTED;
+          // Every frame without allow-same-origin gets the storage shim.
+          const html = await fetchHtmlWithBase(item.file_url, sandbox === SANDBOX_TRUSTED ? '' : STORAGE_SHIM);
           if (!cancelled)
             setSource({
               kind: 'srcdoc',
               html,
-              sandbox: item.resource_type === 'bundle' ? SANDBOX_BUNDLE : SANDBOX_SINGLE,
+              sandbox,
               title: item.title,
               repoUrl: item.repo_url,
             });

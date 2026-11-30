@@ -12,6 +12,7 @@ import {
   type BundleSummary,
 } from '../lib/bundleUploader';
 import { fetchRepoInfo, parseGitHubUrl, repoFilesAsBundle, repoUrl, type RepoInfo } from '../lib/github';
+import { isTrustedOwner } from '../lib/trust';
 
 /* ─────────────────────────── helpers ─────────────────────────── */
 
@@ -506,6 +507,16 @@ export default function PublishForm({ onPublished }: { onPublished: () => void }
                 <span className="badge">{repo.branch}</span>
                 {repo.isPrivate && <span className="badge badge-accent">Private</span>}
               </div>
+              {isTrustedOwner(repo.owner) ? (
+                <p className="trust trust-ok">
+                  <Icon name="checkCircle" /> Trusted owner — imported games can save progress normally.
+                </p>
+              ) : (
+                <p className="trust trust-warn">
+                  <Icon name="lock" /> Third-party owner — if imported, it runs in an isolated sandbox. Saved progress
+                  only lasts until the game is reloaded.
+                </p>
+              )}
               <div className="pills">
                 <span className={`badge ${repo.pagesUrl || repo.homepage ? 'badge-success' : ''}`}>
                   {repo.pagesUrl ? 'GitHub Pages enabled' : repo.homepage ? 'Homepage set' : 'No live site found'}
