@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import Icon, { type IconName } from './Icon';
-import { itemUrl, playerRoute, RESOURCE_TYPE_LABELS, type ContentItem, type ResourceType } from '../lib/types';
+import { RESOURCE_TYPE_LABELS, type ContentItem, type ResourceType } from '../lib/types';
+import { actionFor, ActionButton, previewFor, type MediaPreview } from './Inspector';
 
 export const TYPE_ICON: Record<ResourceType, IconName> = {
   html: 'gamepad',
@@ -34,6 +35,7 @@ export function Cover({ src, seed, icon, children }: { src?: string | null; seed
   );
 }
 
+
 function RepoLink({ url, className = 'repo-link' }: { url: string; className?: string }) {
   return (
     <a href={url} target="_blank" rel="noreferrer" className={className} aria-label="View source on GitHub" title="View source on GitHub">
@@ -42,7 +44,15 @@ function RepoLink({ url, className = 'repo-link' }: { url: string; className?: s
   );
 }
 
-export function GameCard({ to, title, description, level, cover, seed, repoUrl }: {
+function InfoButton({ title, onClick }: { title: string; onClick: () => void }) {
+  return (
+    <button type="button" className="btn btn-secondary btn-sm btn-info" onClick={onClick} aria-label={`Info and preview: ${title}`}>
+      <Icon name="info" /> Info
+    </button>
+  );
+}
+
+export function GameCard({ to, title, description, level, cover, seed, repoUrl, onInfo }: {
   to: string;
   title: string;
   description?: string | null;
@@ -50,6 +60,7 @@ export function GameCard({ to, title, description, level, cover, seed, repoUrl }
   cover?: string | null;
   seed: string;
   repoUrl?: string | null;
+  onInfo?: () => void;
 }) {
   return (
     <div className="card-wrap">
@@ -73,17 +84,21 @@ export function GameCard({ to, title, description, level, cover, seed, repoUrl }
           </div>
         </div>
       </Link>
-      {/* Sibling of the card link (links can't nest), positioned in the card footer */}
-      {repoUrl && <RepoLink url={repoUrl} className="repo-link repo-float" />}
+      {/* Siblings of the card link (interactive elements can't nest inside a link), positioned in the card footer */}
+      {(onInfo || repoUrl) && (
+        <div className="card-float">
+          {repoUrl && <RepoLink url={repoUrl} />}
+          {onInfo && <InfoButton title={title} onClick={onInfo} />}
+        </div>
+      )}
     </div>
   );
 }
 
-export function ResourceCard({ item }: { item: ContentItem }) {
-  const route = playerRoute(item);
+export function ResourceCard({ item, onInfo, onPreview }: { item: ContentItem; onInfo?: () => void; onPreview?: (p: MediaPreview) => void }) {
   const type = item.resource_type;
-  const label = route ? 'Launch' : type === 'zip' ? 'Download ZIP' : type === 'link' ? 'Open link' : 'Open / Download';
-  const icon: IconName = route ? 'play' : type === 'link' ? 'external' : 'download';
+  const action = actionFor(item);
+  const preview = onPreview ? previewFor(item) : null;
 
   return (
     <article className="card card-hover content-card">
@@ -101,16 +116,16 @@ export function ResourceCard({ item }: { item: ContentItem }) {
         <h3>{item.title}</h3>
         {item.description && <p>{item.description}</p>}
         <div className="card-foot">
-          {route ? (
-            <Link to={route} className="btn btn-primary btn-sm">
-              <Icon name={icon} filled /> {label}
-            </Link>
-          ) : (
-            <a href={itemUrl(item)} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm" download={type === 'zip' ? '' : undefined}>
-              <Icon name={icon} /> {label}
-            </a>
-          )}
-          {item.repo_url && <RepoLink url={item.repo_url} />}
+          <ActionButton action={action} className="btn btn-primary btn-sm" />
+          <div className="card-actions">
+            {preview && (
+              <button type="button" className="icon-btn" onClick={() => onPreview?.(preview)} aria-label={`Preview ${item.title}`} title="Preview">
+                <Icon name="eye" />
+              </button>
+            )}
+            {item.repo_url && <RepoLink url={item.repo_url} />}
+            {onInfo && <InfoButton title={item.title} onClick={onInfo} />}
+          </div>
         </div>
       </div>
     </article>
@@ -118,7 +133,7 @@ export function ResourceCard({ item }: { item: ContentItem }) {
 }
 
 /** Picks the right card for any Supabase content item. */
-export default function ContentCard({ item }: { item: ContentItem }) {
+export default function ContentCard({ item, onInfo }: { item: ContentItem; onInfo?: () => void }) {
   if (item.section === 'games') {
     return (
       <GameCard
@@ -129,8 +144,9 @@ export default function ContentCard({ item }: { item: ContentItem }) {
         cover={item.cover_url}
         seed={item.id}
         repoUrl={item.repo_url}
+        onInfo={onInfo}
       />
     );
   }
-  return <ResourceCard item={item} />;
+  return <ResourceCard item={item} onInfo={onInfo} />;
 }

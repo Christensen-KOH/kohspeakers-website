@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import { ResourceCard } from '../components/ContentCard';
+import { entryFromItem, InspectDrawer, PreviewModal, type CatalogEntry, type MediaPreview } from '../components/Inspector';
 import { EmptyState, PageBanner, SkeletonCards } from '../components/ui';
 import { useContent } from '../lib/useContent';
 import { LEVELS, type ResourceType } from '../lib/types';
@@ -19,8 +21,28 @@ const TYPE_TABS: { value: TypeTab; label: string; matches: ResourceType[] }[] = 
 export default function Resources() {
   const { items, loading, error } = useContent({ section: 'resources' });
   const [search, setSearch] = useState('');
-  const [level, setLevel] = useState('All');
-  const [type, setType] = useState<TypeTab>('all');
+  const [params, setParams] = useSearchParams();
+  const requestedType = params.get('type');
+  const type: TypeTab = TYPE_TABS.some((t) => t.value === requestedType) ? (requestedType as TypeTab) : 'all';
+  const levelParam = params.get('level') ?? 'All';
+  const level = (LEVELS as readonly string[]).includes(levelParam) ? levelParam : 'All';
+  const update = (key: 'type' | 'level', value: string) => {
+    const next = new URLSearchParams(params);
+    if (value === 'all' || value === 'All') next.delete(key);
+    else next.set(key, value);
+    setParams(next, { replace: true });
+  };
+  const setType = (v: TypeTab) => update('type', v);
+  const setLevel = (v: string) => update('level', v);
+
+  const [inspect, setInspect] = useState<CatalogEntry | null>(null);
+  const [inspectOpen, setInspectOpen] = useState(false);
+  const [preview, setPreview] = useState<MediaPreview | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const openPreview = (p: MediaPreview) => {
+    setPreview(p);
+    setPreviewOpen(true);
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -35,8 +57,7 @@ export default function Resources() {
 
   const reset = () => {
     setSearch('');
-    setLevel('All');
-    setType('all');
+    setParams({}, { replace: true });
   };
 
   return (
@@ -110,13 +131,24 @@ export default function Resources() {
               </p>
               <div className="content-grid">
                 {filtered.map((item) => (
-                  <ResourceCard key={item.id} item={item} />
+                  <ResourceCard
+                    key={item.id}
+                    item={item}
+                    onPreview={openPreview}
+                    onInfo={() => {
+                      setInspect(entryFromItem(item));
+                      setInspectOpen(true);
+                    }}
+                  />
                 ))}
               </div>
             </>
           )}
         </div>
       </section>
+
+      <InspectDrawer entry={inspect} open={inspectOpen} onClose={() => setInspectOpen(false)} onPreview={openPreview} />
+      <PreviewModal preview={preview} open={previewOpen} onClose={() => setPreviewOpen(false)} />
     </>
   );
 }

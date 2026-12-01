@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import type { Session } from '@supabase/supabase-js';
+import { Link, useSearchParams } from 'react-router-dom';
 import Icon, { type IconName } from '../components/Icon';
 import Logo from '../components/Logo';
 import PublishForm from '../components/PublishForm';
+import { Drawer, Modal } from '../components/ui';
+import { useAuth } from '../lib/useAuth';
 import { MATERIALS_BUCKET, supabase, supabaseConfigured } from '../lib/supabase';
 import { deleteBundleFolder } from '../lib/bundleUploader';
 import {
+  LEVELS,
   RESOURCE_TYPE_LABELS,
+  isPlayable,
   itemUrl,
   playerRoute,
   type Booking,
@@ -61,6 +64,156 @@ function SignIn() {
   );
 }
 
+/* ─────────────────────────── Confirm dialog ─────────────────────────── */
+
+function ConfirmDelete({
+  open,
+  onClose,
+  title,
+  children,
+  onConfirm,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+  onConfirm: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal
+      open={open}
+      onClose={() => !busy && onClose()}
+      size="sm"
+      title={title}
+      footer={
+        <>
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy} data-autofocus>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger btn-danger-solid"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              await onConfirm();
+              setBusy(false);
+            }}
+          >
+            <Icon name="trash" /> {busy ? 'Deleting…' : 'Delete permanently'}
+          </button>
+        </>
+      }
+    >
+      {children}
+    </Modal>
+  );
+}
+
+/* ─────────────────────────── Edit item ─────────────────────────── */
+
+function EditItemModal({
+  item,
+  open,
+  onClose,
+  onSaved,
+}: {
+  item: ContentItem | null;
+  open: boolean;
+  onClose: () => void;
+  onSaved: (updated: ContentItem) => void;
+}) {
+  const [section, setSection] = useState<Section>(item?.section ?? 'resources');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!item) return null;
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!item) return;
+    const f = new FormData(e.currentTarget);
+    const patch = {
+      title: String(f.get('title') ?? '').trim(),
+      description: String(f.get('description') ?? '').trim() || null,
+      level: String(f.get('level') ?? item.level),
+      section,
+      published: f.get('published') === 'on',
+    };
+    setBusy(true);
+    setError(null);
+    const { error } = await supabase.from('content_items').update(patch).eq('id', item.id);
+    setBusy(false);
+    if (error) setError(error.message);
+    else onSaved({ ...item, ...patch });
+  }
+
+  const playable = isPlayable(item) || item.resource_type === 'link';
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => !busy && onClose()}
+      size="md"
+      title="Edit item"
+      subtitle={`${RESOURCE_TYPE_LABELS[item.resource_type]} · files stay as uploaded`}
+      footer={
+        <>
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" form="edit-item-form" className="btn btn-primary" disabled={busy}>
+            <Icon name="check" /> {busy ? 'Saving…' : 'Save changes'}
+          </button>
+        </>
+      }
+    >
+      <form id="edit-item-form" className="form" onSubmit={onSubmit}>
+        <div className="field">
+          <label htmlFor="edit-title">Title</label>
+          <input id="edit-title" name="title" defaultValue={item.title} required data-autofocus />
+        </div>
+        <div className="field">
+          <label htmlFor="edit-desc">Description</label>
+          <textarea id="edit-desc" name="description" rows={4} defaultValue={item.description ?? ''} />
+        </div>
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="edit-level">Level</label>
+            <select id="edit-level" name="level" defaultValue={item.level}>
+              {LEVELS.map((l) => (
+                <option key={l} value={l}>{l}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <span className="field-label">Tab</span>
+            <div className="tabs" role="radiogroup" aria-label="Tab">
+              {(['games', 'resources'] as const).map((s) => (
+                <button key={s} type="button" role="radio" aria-checked={section === s} className={`tab${section === s ? ' active' : ''}`} onClick={() => setSection(s)}>
+                  {s === 'games' ? 'Games' : 'Resources'}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        {section === 'games' && !playable && (
+          <p className="tip"><Icon name="info" /> This file type can’t run in the game player. It will show in Games, but players will see an error. Resources is a better fit.</p>
+        )}
+        <label className="switch-row">
+          <span>
+            <strong>Published</strong>
+            <small>Visible to everyone on the website</small>
+          </span>
+          <span className="switch">
+            <input type="checkbox" name="published" defaultChecked={item.published} />
+            <span />
+          </span>
+        </label>
+        {error && <p className="alert alert-error" role="alert">{error}</p>}
+      </form>
+    </Modal>
+  );
+}
+
 /* ─────────────────────────── Library ─────────────────────────── */
 
 function ContentTable({
@@ -73,6 +226,10 @@ function ContentTable({
   onError: (msg: string) => void;
 }) {
   const [filter, setFilter] = useState<'all' | Section>('all');
+  const [editing, setEditing] = useState<ContentItem | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleting, setDeleting] = useState<ContentItem | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   async function togglePublished(item: ContentItem) {
     const { error } = await supabase.from('content_items').update({ published: !item.published }).eq('id', item.id);
@@ -81,21 +238,29 @@ function ContentTable({
   }
 
   async function remove(item: ContentItem) {
-    if (!window.confirm(`Delete "${item.title}" permanently? This also deletes its uploaded files.`)) return;
     try {
       if (item.bundle_prefix) await deleteBundleFolder(item.bundle_prefix);
     } catch (err) {
       onError(`Could not delete the project files: ${err instanceof Error ? err.message : 'unknown error'}`);
+      setDeleteOpen(false);
       return;
     }
     const paths = [item.file_path, item.cover_path].filter((p): p is string => Boolean(p));
     if (paths.length) await supabase.storage.from(MATERIALS_BUCKET).remove(paths);
     const { error } = await supabase.from('content_items').delete().eq('id', item.id);
+    setDeleteOpen(false);
     if (error) onError(error.message);
     else setItems((all) => all.filter((i) => i.id !== item.id));
   }
 
   const shown = filter === 'all' ? items : items.filter((i) => i.section === filter);
+  const storageNote = (item: ContentItem) => {
+    if (item.bundle_prefix) return 'The whole uploaded project folder will be removed from storage.';
+    if (item.file_path && item.cover_path) return 'The uploaded file and its cover image will be removed from storage.';
+    if (item.file_path) return 'The uploaded file will be removed from storage.';
+    if (item.cover_path) return 'Its cover image will be removed from storage.';
+    return 'This item links to an external page, so no stored files are affected.';
+  };
 
   return (
     <div className="card" style={{ overflow: 'hidden' }}>
@@ -145,10 +310,29 @@ function ContentTable({
                   </td>
                   <td>
                     <div className="row-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          setEditing(item);
+                          setEditOpen(true);
+                        }}
+                        aria-label={`Edit ${item.title}`}
+                      >
+                        <Icon name="edit" /> Edit
+                      </button>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => togglePublished(item)}>
                         <Icon name={item.published ? 'eyeOff' : 'eye'} /> {item.published ? 'Unpublish' : 'Publish'}
                       </button>
-                      <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(item)} aria-label={`Delete ${item.title}`}>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => {
+                          setDeleting(item);
+                          setDeleteOpen(true);
+                        }}
+                        aria-label={`Delete ${item.title}`}
+                      >
                         <Icon name="trash" />
                       </button>
                     </div>
@@ -159,6 +343,26 @@ function ContentTable({
           </table>
         </div>
       )}
+
+      <EditItemModal
+        key={editing?.id}
+        item={editing}
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSaved={(updated) => {
+          setItems((all) => all.map((i) => (i.id === updated.id ? updated : i)));
+          setEditOpen(false);
+        }}
+      />
+      {deleting && (
+        <ConfirmDelete key={deleting.id} open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Delete this item?" onConfirm={() => remove(deleting)}>
+          <p>
+            <strong style={{ color: 'var(--ink)' }}>“{deleting.title}”</strong> will be removed from the{' '}
+            {deleting.section === 'games' ? 'Games Arcade' : 'Resource Library'}.
+          </p>
+          <p className="danger-note"><Icon name="trash" /> {storageNote(deleting)} This can’t be undone.</p>
+        </ConfirmDelete>
+      )}
     </div>
   );
 }
@@ -166,6 +370,90 @@ function ContentTable({
 /* ─────────────────────────── Bookings ─────────────────────────── */
 
 const STATUSES: BookingStatus[] = ['new', 'contacted', 'scheduled'];
+
+function BookingDrawer({
+  booking,
+  open,
+  onClose,
+  onStatus,
+  onDelete,
+}: {
+  booking: Booking | null;
+  open: boolean;
+  onClose: () => void;
+  onStatus: (b: Booking, s: BookingStatus) => void;
+  onDelete: (b: Booking) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  if (!booking) return null;
+
+  async function copyEmail() {
+    if (!booking) return;
+    try {
+      await navigator.clipboard.writeText(booking.email);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      /* clipboard blocked — the address is still selectable */
+    }
+  }
+
+  return (
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title={booking.name}
+      subtitle={`Received ${new Date(booking.created_at).toLocaleString()}`}
+      footer={
+        <>
+          <button type="button" className="btn btn-danger" onClick={() => onDelete(booking)}>
+            <Icon name="trash" /> Delete
+          </button>
+          <a href={`mailto:${booking.email}?subject=${encodeURIComponent('Your KOH Speakers lesson')}`} className="btn btn-primary">
+            <Icon name="mail" /> Reply by email
+          </a>
+        </>
+      }
+    >
+      <div className="field-label">Email</div>
+      <div className="copy-row" style={{ marginTop: 6 }}>
+        <a href={`mailto:${booking.email}`}>{booking.email}</a>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={copyEmail} aria-live="polite">
+          <Icon name={copied ? 'check' : 'copy'} /> {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+
+      <dl className="meta-list">
+        <div><dt>Mentor</dt><dd>{booking.tutor}</dd></div>
+        <div><dt>Requested time</dt><dd>{booking.lesson_time ? new Date(booking.lesson_time).toLocaleString() : 'Flexible'}</dd></div>
+        <div><dt>English level</dt><dd className="capitalize">{booking.level ?? '—'}</dd></div>
+      </dl>
+
+      <div className="inspect-section">
+        <span className="field-label">Learning goal</span>
+        <p className="goal-box">{booking.goal || 'No goal given.'}</p>
+      </div>
+
+      <div className="inspect-section">
+        <span className="field-label">Status</span>
+        <div className="status-buttons" role="radiogroup" aria-label="Booking status">
+          {STATUSES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={booking.status === s}
+              className={`pill capitalize s-${s}${booking.status === s ? ' active' : ''}`}
+              onClick={() => onStatus(booking, s)}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+    </Drawer>
+  );
+}
 
 function BookingsTable({
   bookings,
@@ -178,6 +466,12 @@ function BookingsTable({
   onRefresh: () => void;
   onError: (msg: string) => void;
 }) {
+  const [inspectId, setInspectId] = useState<string | null>(null);
+  const [inspectOpen, setInspectOpen] = useState(false);
+  const [deleting, setDeleting] = useState<Booking | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const inspected = bookings.find((b) => b.id === inspectId) ?? null;
+
   async function setStatus(b: Booking, status: BookingStatus) {
     const { error } = await supabase.from('bookings').update({ status }).eq('id', b.id);
     if (error) onError(error.message);
@@ -185,11 +479,24 @@ function BookingsTable({
   }
 
   async function remove(b: Booking) {
-    if (!window.confirm(`Delete the booking request from ${b.name}? This cannot be undone.`)) return;
     const { error } = await supabase.from('bookings').delete().eq('id', b.id);
-    if (error) onError(error.message);
-    else setBookings((all) => all.filter((x) => x.id !== b.id));
+    setDeleteOpen(false);
+    if (error) {
+      onError(error.message);
+      return;
+    }
+    setInspectOpen(false);
+    setBookings((all) => all.filter((x) => x.id !== b.id));
   }
+
+  const askDelete = (b: Booking) => {
+    setDeleting(b);
+    setDeleteOpen(true);
+  };
+  const openRow = (b: Booking) => {
+    setInspectId(b.id);
+    setInspectOpen(true);
+  };
 
   return (
     <div className="card" style={{ overflow: 'hidden' }}>
@@ -218,10 +525,16 @@ function BookingsTable({
             </thead>
             <tbody>
               {bookings.map((b) => (
-                <tr key={b.id}>
+                <tr
+                  key={b.id}
+                  className="clickable-row"
+                  onClick={(e) => {
+                    if (!(e.target as Element).closest('a, button, select')) openRow(b);
+                  }}
+                >
                   <td>{new Date(b.created_at).toLocaleDateString()}</td>
                   <td>
-                    <strong>{b.name}</strong>
+                    <button type="button" className="row-open" onClick={() => openRow(b)}>{b.name}</button>
                     <br />
                     <a href={`mailto:${b.email}`}>{b.email}</a>
                   </td>
@@ -243,7 +556,7 @@ function BookingsTable({
                   </td>
                   <td>
                     <div className="row-actions">
-                      <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(b)} aria-label={`Delete booking from ${b.name}`}>
+                      <button type="button" className="btn btn-danger btn-sm" onClick={() => askDelete(b)} aria-label={`Delete booking from ${b.name}`}>
                         <Icon name="trash" />
                       </button>
                     </div>
@@ -254,6 +567,16 @@ function BookingsTable({
           </table>
         </div>
       )}
+
+      <BookingDrawer key={inspected?.id} booking={inspected} open={inspectOpen && Boolean(inspected)} onClose={() => setInspectOpen(false)} onStatus={setStatus} onDelete={askDelete} />
+      {deleting && (
+        <ConfirmDelete key={deleting.id} open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Delete this booking?" onConfirm={() => remove(deleting)}>
+          <p>
+            The lesson request from <strong style={{ color: 'var(--ink)' }}>{deleting.name}</strong> ({deleting.email}) will be removed.
+          </p>
+          <p className="danger-note"><Icon name="info" /> Bookings have no stored files, so only this record is deleted. This can’t be undone.</p>
+        </ConfirmDelete>
+      )}
     </div>
   );
 }
@@ -261,7 +584,9 @@ function BookingsTable({
 /* ─────────────────────────── Studio (signed in) ─────────────────────────── */
 
 function Studio() {
-  const [tab, setTab] = useState<'publish' | 'bookings'>('publish');
+  const [params, setParams] = useSearchParams();
+  const tab: 'publish' | 'bookings' = params.get('tab') === 'bookings' ? 'bookings' : 'publish';
+  const setTab = (t: 'publish' | 'bookings') => setParams(t === 'bookings' ? { tab: 'bookings' } : {}, { replace: true });
   const [items, setItems] = useState<ContentItem[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -333,31 +658,7 @@ function Studio() {
 /* ─────────────────────────── Page ─────────────────────────── */
 
 export default function Admin() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [ready, setReady] = useState(false);
-  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setReady(true);
-    });
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
-  }, []);
-
-  useEffect(() => {
-    if (!session) {
-      setIsAdmin(null);
-      return;
-    }
-    supabase
-      .from('admins')
-      .select('user_id')
-      .eq('user_id', session.user.id)
-      .maybeSingle()
-      .then(({ data }) => setIsAdmin(Boolean(data)));
-  }, [session]);
+  const { session, ready, isAdmin, signOut } = useAuth();
 
   if (!supabaseConfigured) {
     return (
@@ -384,7 +685,7 @@ export default function Admin() {
         </div>
         <div className="admin-user">
           <span>{session.user.email}</span>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => supabase.auth.signOut()}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => signOut()}>
             <Icon name="logout" /> Sign out
           </button>
         </div>

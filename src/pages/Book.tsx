@@ -2,17 +2,10 @@ import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Icon, { type IconName } from '../components/Icon';
 import { FaqAccordion } from '../components/ui';
-import { supabase, supabaseConfigured } from '../lib/supabase';
+import { readBookingForm, submitBooking, type BookingRequest } from '../lib/bookings';
 import { FAQ, MENTORS, type TutorId } from '../data/site';
 
-interface BookingSummary {
-  tutor: string;
-  name: string;
-  email: string;
-  lessonTime: string;
-  level: string;
-  goal: string;
-}
+type BookingSummary = BookingRequest;
 
 const EXPECT: { icon: IconName; title: string; text: string }[] = [
   { icon: 'chat', title: 'A relaxed conversation', text: 'We get to know you, your goals and how you like to learn.' },
@@ -72,32 +65,13 @@ export default function Book() {
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const data: BookingSummary = {
-      tutor,
-      name: String(f.get('name') ?? '').trim(),
-      email: String(f.get('email') ?? '').trim(),
-      lessonTime: String(f.get('lesson-time') ?? ''),
-      level: String(f.get('level') ?? 'beginner'),
-      goal: String(f.get('goal') ?? '').trim(),
-    };
-    if (!supabaseConfigured) {
-      setError('Booking is temporarily unavailable. Please contact us on WhatsApp.');
-      return;
-    }
+    const data = readBookingForm(e.currentTarget, tutor);
     setSubmitting(true);
     setError(null);
-    const { error } = await supabase.from('bookings').insert({
-      tutor: data.tutor,
-      name: data.name,
-      email: data.email,
-      lesson_time: data.lessonTime ? new Date(data.lessonTime).toISOString() : null,
-      level: data.level,
-      goal: data.goal,
-    });
+    const err = await submitBooking(data);
     setSubmitting(false);
-    if (error) {
-      setError('Sorry, we could not save your request. Please try again or contact us on WhatsApp.');
+    if (err) {
+      setError(err);
       return;
     }
     setSummary(data);

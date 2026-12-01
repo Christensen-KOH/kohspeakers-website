@@ -1,44 +1,45 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import staticGames from 'virtual:static-games';
 import { GameCard } from '../components/ContentCard';
+import { entryFromItem, InspectDrawer, PreviewModal, type CatalogEntry, type MediaPreview } from '../components/Inspector';
 import { EmptyState, PageBanner, SkeletonCards } from '../components/ui';
 import { useContent } from '../lib/useContent';
 import { LEVELS } from '../lib/types';
 
-interface ArcadeGame {
-  key: string;
-  to: string;
-  title: string;
-  description: string | null;
-  level: string;
-  cover: string | null;
-  repoUrl: string | null;
-}
+const LEVEL_FILTERS = ['All', ...LEVELS.filter((l) => l !== 'All Levels')];
 
 export default function Games() {
   const { items, loading, error } = useContent({ section: 'games' });
-  const [level, setLevel] = useState('All');
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('level') ?? 'All';
+  const level = LEVEL_FILTERS.includes(requested) ? requested : 'All';
+  const setLevel = (l: string) => setParams(l === 'All' ? {} : { level: l }, { replace: true });
 
-  const games = useMemo<ArcadeGame[]>(
+  const [inspect, setInspect] = useState<CatalogEntry | null>(null);
+  const [inspectOpen, setInspectOpen] = useState(false);
+  const [preview, setPreview] = useState<MediaPreview | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  const games = useMemo<(CatalogEntry & { to: string })[]>(
     () => [
-      ...items.map((i) => ({
-        key: i.id,
-        to: `/games/${i.id}`,
-        title: i.title,
-        description: i.description,
-        level: i.level,
-        cover: i.cover_url,
-        repoUrl: i.repo_url,
-      })),
-      ...staticGames.map((g) => ({
-        key: `local-${g.slug}`,
-        to: `/games/local-${g.slug}`,
-        title: g.title,
-        description: null,
-        level: 'All Levels',
-        cover: null,
-        repoUrl: null,
-      })),
+      ...items.map((i) => ({ ...entryFromItem(i), to: `/games/${i.id}` })),
+      ...staticGames.map((g) => {
+        const to = `/games/local-${g.slug}`;
+        return {
+          key: `local-${g.slug}`,
+          to,
+          title: g.title,
+          description: 'A classic KOH Speakers practice game, bundled with the site. Opens full screen.',
+          level: 'All Levels',
+          format: 'Game',
+          formatIcon: 'gamepad' as const,
+          cover: null,
+          repoUrl: null,
+          action: { label: 'Play now', icon: 'play' as const, to },
+          preview: null,
+        };
+      }),
     ],
     [items],
   );
@@ -57,7 +58,7 @@ export default function Games() {
             <div className="filter-row">
               <span className="filter-label">Level</span>
               <div className="pills" role="group" aria-label="Filter by level">
-                {['All', ...LEVELS.filter((l) => l !== 'All Levels')].map((l) => (
+                {LEVEL_FILTERS.map((l) => (
                   <button
                     key={l}
                     type="button"
@@ -89,13 +90,37 @@ export default function Games() {
               <p className="result-count">{shown.length} game{shown.length === 1 ? '' : 's'}</p>
               <div className="content-grid">
                 {shown.map((g) => (
-                  <GameCard key={g.key} to={g.to} title={g.title} description={g.description} level={g.level} cover={g.cover} seed={g.key} repoUrl={g.repoUrl} />
+                  <GameCard
+                    key={g.key}
+                    to={g.to}
+                    title={g.title}
+                    description={g.key.startsWith('local-') ? null : g.description}
+                    level={g.level}
+                    cover={g.cover}
+                    seed={g.key}
+                    repoUrl={g.repoUrl}
+                    onInfo={() => {
+                      setInspect(g);
+                      setInspectOpen(true);
+                    }}
+                  />
                 ))}
               </div>
             </>
           )}
         </div>
       </section>
+
+      <InspectDrawer
+        entry={inspect}
+        open={inspectOpen}
+        onClose={() => setInspectOpen(false)}
+        onPreview={(p) => {
+          setPreview(p);
+          setPreviewOpen(true);
+        }}
+      />
+      <PreviewModal preview={preview} open={previewOpen} onClose={() => setPreviewOpen(false)} />
     </>
   );
 }

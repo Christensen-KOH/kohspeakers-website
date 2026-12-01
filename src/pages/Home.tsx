@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import Icon, { Stars, type IconName } from '../components/Icon';
 import IdiomCarousel from '../components/IdiomCarousel';
 import ContentCard from '../components/ContentCard';
-import { EmptyState, FaqAccordion, Lightbox, SkeletonCards } from '../components/ui';
+import { EmptyState, FaqAccordion, Modal, SkeletonCards } from '../components/ui';
 import { useContent } from '../lib/useContent';
 import { FAQ, REVIEWS, REVIEW_SCREENSHOTS } from '../data/site';
 
@@ -195,6 +195,7 @@ function Practice() {
 
 function Reviews() {
   const [shot, setShot] = useState<(typeof REVIEW_SCREENSHOTS)[number] | null>(null);
+  const [viewing, setViewing] = useState(false);
   return (
     <section className="section">
       <div className="container">
@@ -223,14 +224,23 @@ function Reviews() {
         </div>
         <div className="proof-row">
           {REVIEW_SCREENSHOTS.map((s) => (
-            <button key={s.src} type="button" className="proof-thumb" onClick={() => setShot(s)}>
+            <button key={s.src} type="button" className="proof-thumb" onClick={() => { setShot(s); setViewing(true); }}>
               <img src={s.src} alt={s.alt} loading="lazy" />
               <span><Icon name="zoom" /> View original reviews</span>
             </button>
           ))}
         </div>
       </div>
-      {shot && <Lightbox src={shot.src} alt={shot.alt} onClose={() => setShot(null)} />}
+      <Modal
+        open={viewing}
+        onClose={() => setViewing(false)}
+        size="xl"
+        className="media-modal"
+        title="Original reviews on Avito"
+        subtitle={shot?.alt}
+      >
+        {shot && <img src={shot.src} alt={shot.alt} />}
+      </Modal>
     </section>
   );
 }
