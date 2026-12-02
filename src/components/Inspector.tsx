@@ -1,8 +1,12 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon, { type IconName } from './Icon';
 import { gradientFor, TYPE_ICON } from './ContentCard';
 import { Drawer, Modal } from './ui';
 import { useQuickBook } from './QuickBook';
+import AssignHomeworkModal from './AssignHomework';
+import { useAuth } from '../lib/useAuth';
+import type { HomeworkTarget } from '../lib/homework';
 import { itemUrl, playerRoute, RESOURCE_TYPE_LABELS, type ContentItem } from '../lib/types';
 
 /* ───────────── Catalog entry model (shared by games & resources) ───────────── */
@@ -28,6 +32,8 @@ export interface CatalogEntry {
   repoUrl: string | null;
   action: EntryAction;
   preview: MediaPreview | null;
+  /** What a teacher assigns as homework; null if it can't be assigned. */
+  homework: HomeworkTarget | null;
 }
 
 export interface MediaPreview {
@@ -76,6 +82,7 @@ export function entryFromItem(item: ContentItem): CatalogEntry {
     repoUrl: item.repo_url,
     action: actionFor(item),
     preview: previewFor(item),
+    homework: { itemId: item.id, title: item.title },
   };
 }
 
@@ -108,10 +115,13 @@ export function InspectDrawer({
   onPreview: (p: MediaPreview) => void;
 }) {
   const { openQuickBook } = useQuickBook();
+  const { isAdmin } = useAuth();
+  const [assignOpen, setAssignOpen] = useState(false);
   if (!entry) return null;
   const repoName = entry.repoUrl?.replace(/^https?:\/\/(www\.)?github\.com\//, '').replace(/\/$/, '');
 
   return (
+    <>
     <Drawer
       open={open}
       onClose={onClose}
@@ -120,6 +130,11 @@ export function InspectDrawer({
       footer={
         <div className="inspect-actions">
           <ActionButton action={entry.action} className="btn btn-primary btn-block" />
+          {isAdmin && entry.homework && (
+            <button type="button" className="btn btn-accent btn-block" onClick={() => setAssignOpen(true)}>
+              <Icon name="graduation" /> Assign as homework
+            </button>
+          )}
           {entry.preview && (
             <button type="button" className="btn btn-secondary btn-block" onClick={() => onPreview(entry.preview!)}>
               <Icon name="eye" /> Preview
@@ -174,6 +189,8 @@ export function InspectDrawer({
         )}
       </dl>
     </Drawer>
+    <AssignHomeworkModal target={entry.homework} open={assignOpen} onClose={() => setAssignOpen(false)} />
+    </>
   );
 }
 

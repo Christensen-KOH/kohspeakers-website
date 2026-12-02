@@ -38,6 +38,7 @@ export default function Games() {
           repoUrl: null,
           action: { label: 'Play now', icon: 'play' as const, to },
           preview: null,
+          homework: { localSlug: g.slug, title: g.title },
         };
       }),
     ],

@@ -4,6 +4,10 @@ import Icon, { type IconName } from '../components/Icon';
 import Logo from '../components/Logo';
 import PublishForm from '../components/PublishForm';
 import { Drawer, Modal } from '../components/ui';
+import ConfirmDelete from '../components/ConfirmDelete';
+import AssignHomeworkModal from '../components/AssignHomework';
+import HomeworkTable from '../components/HomeworkTable';
+import { homeworkErrorMessage, type HomeworkTarget } from '../lib/homework';
 import { useAuth } from '../lib/useAuth';
 import { MATERIALS_BUCKET, supabase, supabaseConfigured } from '../lib/supabase';
 import { deleteBundleFolder } from '../lib/bundleUploader';
@@ -16,6 +20,7 @@ import {
   type Booking,
   type BookingStatus,
   type ContentItem,
+  type Homework,
   type Section,
 } from '../lib/types';
 
@@ -61,53 +66,6 @@ function SignIn() {
         </form>
       </div>
     </div>
-  );
-}
-
-/* ─────────────────────────── Confirm dialog ─────────────────────────── */
-
-function ConfirmDelete({
-  open,
-  onClose,
-  title,
-  children,
-  onConfirm,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  children: React.ReactNode;
-  onConfirm: () => Promise<void>;
-}) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <Modal
-      open={open}
-      onClose={() => !busy && onClose()}
-      size="sm"
-      title={title}
-      footer={
-        <>
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy} data-autofocus>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger btn-danger-solid"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              await onConfirm();
-              setBusy(false);
-            }}
-          >
-            <Icon name="trash" /> {busy ? 'Deleting…' : 'Delete permanently'}
-          </button>
-        </>
-      }
-    >
-      {children}
-    </Modal>
   );
 }
 
@@ -220,11 +178,15 @@ function ContentTable({
   items,
   setItems,
   onError,
+  onHomeworkCreated,
 }: {
   items: ContentItem[];
   setItems: React.Dispatch<React.SetStateAction<ContentItem[]>>;
   onError: (msg: string) => void;
+  onHomeworkCreated: () => void;
 }) {
+  const [assigning, setAssigning] = useState<HomeworkTarget | null>(null);
+  const [assignOpen, setAssignOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | Section>('all');
   const [editing, setEditing] = useState<ContentItem | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -312,6 +274,19 @@ function ContentTable({
                     <div className="row-actions">
                       <button
                         type="button"
+                        className="btn btn-accent btn-sm"
+                        disabled={!item.published}
+                        title={item.published ? 'Assign as homework' : 'Publish this item first to assign it'}
+                        onClick={() => {
+                          setAssigning({ itemId: item.id, title: item.title });
+                          setAssignOpen(true);
+                        }}
+                        aria-label={`Assign ${item.title} as homework`}
+                      >
+                        <Icon name="graduation" /> Assign
+                      </button>
+                      <button
+                        type="button"
                         className="btn btn-secondary btn-sm"
                         onClick={() => {
                           setEditing(item);
@@ -344,6 +319,7 @@ function ContentTable({
         </div>
       )}
 
+      <AssignHomeworkModal target={assigning} open={assignOpen} onClose={() => setAssignOpen(false)} onCreated={onHomeworkCreated} />
       <EditItemModal
         key={editing?.id}
         item={editing}
@@ -585,10 +561,14 @@ function BookingsTable({
 
 function Studio() {
   const [params, setParams] = useSearchParams();
-  const tab: 'publish' | 'bookings' = params.get('tab') === 'bookings' ? 'bookings' : 'publish';
-  const setTab = (t: 'publish' | 'bookings') => setParams(t === 'bookings' ? { tab: 'bookings' } : {}, { replace: true });
+  type StudioTab = 'publish' | 'bookings' | 'homework';
+  const tabParam = params.get('tab');
+  const tab: StudioTab = tabParam === 'bookings' || tabParam === 'homework' ? tabParam : 'publish';
+  const setTab = (t: StudioTab) => setParams(t === 'publish' ? {} : { tab: t }, { replace: true });
   const [items, setItems] = useState<ContentItem[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [homework, setHomework] = useState<Homework[]>([]);
+  const [homeworkError, setHomeworkError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadItems = useCallback(async () => {
@@ -603,15 +583,26 @@ function Studio() {
     else setBookings((data ?? []) as Booking[]);
   }, []);
 
+  const loadHomework = useCallback(async () => {
+    const { data, error } = await supabase.from('homework').select('*').order('created_at', { ascending: false });
+    if (error) setHomeworkError(homeworkErrorMessage(error.message));
+    else {
+      setHomeworkError(null);
+      setHomework((data ?? []) as Homework[]);
+    }
+  }, []);
+
   useEffect(() => {
     loadItems();
     loadBookings();
-  }, [loadItems, loadBookings]);
+    loadHomework();
+  }, [loadItems, loadBookings, loadHomework]);
 
   const stats: { icon: IconName; tone: string; value: number; label: string }[] = [
     { icon: 'gamepad', tone: 't-html', value: items.filter((i) => i.section === 'games' && i.published).length, label: 'Published games' },
     { icon: 'book', tone: 't-link', value: items.filter((i) => i.section === 'resources' && i.published).length, label: 'Published resources' },
     { icon: 'inbox', tone: 't-video', value: bookings.filter((b) => b.status === 'new').length, label: 'New bookings' },
+    { icon: 'graduation', tone: 't-audio', value: homework.filter((h) => h.status === 'assigned').length, label: 'Open homework' },
   ];
 
   return (
@@ -635,6 +626,9 @@ function Studio() {
         <button role="tab" aria-selected={tab === 'bookings'} className={`tab${tab === 'bookings' ? ' active' : ''}`} onClick={() => setTab('bookings')}>
           <Icon name="calendar" /> Lesson Bookings
         </button>
+        <button role="tab" aria-selected={tab === 'homework'} className={`tab${tab === 'homework' ? ' active' : ''}`} onClick={() => setTab('homework')}>
+          <Icon name="graduation" /> Homework
+        </button>
       </div>
 
       {error && (
@@ -646,10 +640,14 @@ function Studio() {
       {tab === 'publish' ? (
         <div className="admin-layout">
           <PublishForm onPublished={loadItems} />
-          <ContentTable items={items} setItems={setItems} onError={setError} />
+          <ContentTable items={items} setItems={setItems} onError={setError} onHomeworkCreated={loadHomework} />
         </div>
-      ) : (
+      ) : tab === 'bookings' ? (
         <BookingsTable bookings={bookings} setBookings={setBookings} onRefresh={loadBookings} onError={setError} />
+      ) : homeworkError ? (
+        <p className="alert alert-error" role="alert">{homeworkError}</p>
+      ) : (
+        <HomeworkTable rows={homework} setRows={setHomework} onRefresh={loadHomework} onError={setError} />
       )}
     </>
   );

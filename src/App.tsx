@@ -8,6 +8,7 @@ import Resources from './pages/Resources';
 import About from './pages/About';
 import Book from './pages/Book';
 import Contact from './pages/Contact';
+import Homework from './pages/Homework';
 import NotFound from './pages/NotFound';
 const Admin = lazy(() => import('./pages/Admin'));
 
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="about" element={<About />} />
         <Route path="book" element={<Book />} />
         <Route path="contact" element={<Contact />} />
+        <Route path="homework/:code" element={<Homework />} />
         <Route
           path="admin"
           element={

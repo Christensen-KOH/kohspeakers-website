@@ -73,6 +73,23 @@ try {
   assert.ok(injected.indexOf('localStorage') < injected.indexOf('a.js'), 'shim must run before page scripts');
   assert.match(injected, /<base href="https:\/\/x\.supabase\.co\/storage\/v1\/object\/public\/materials\/bundles\/u\/">/);
 
+  // Homework helpers
+  const hw = await server.ssrLoadModule('/src/lib/homework.ts');
+  const codes = new Set(Array.from({ length: 500 }, () => hw.makeCode()));
+  assert.equal(codes.size, 500, 'codes must be unique');
+  for (const c of codes) assert.match(c, /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{10}$/);
+  assert.deepEqual(hw.parseStudentNames('Amina\n kouadio ,AMINA;  Marie   Claire '), ['Amina', 'kouadio', 'Marie Claire']);
+  assert.deepEqual(hw.parseStudentNames('  \n ,'), []);
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return ymd(d); };
+  assert.equal(hw.isOverdue({ due_date: day(0), status: 'assigned' }), false, 'due today is not overdue');
+  assert.equal(hw.isOverdue({ due_date: day(-1), status: 'assigned' }), true);
+  assert.equal(hw.isOverdue({ due_date: day(-1), status: 'completed' }), false);
+  assert.equal(hw.isOverdue({ due_date: null, status: 'assigned' }), false);
+  assert.equal(hw.homeworkState({ status: 'assigned', due_date: null, opened_at: '2026-01-01' }), 'opened');
+  assert.equal(hw.homeworkState({ status: 'assigned', due_date: null, opened_at: null }), 'assigned');
+  assert.match(hw.whatsappShareUrl('Amina', 'Idiom Quest', 'https://x.test/homework/ABC', null), /^https:\/\/wa\.me\/\?text=Hi%20Amina/);
+
   // Live public repo (static site)
   if (!process.argv.includes('--offline')) {
     const info = await g.fetchRepoInfo(g.parseGitHubUrl('https://github.com/mdn/beginner-html-site'));

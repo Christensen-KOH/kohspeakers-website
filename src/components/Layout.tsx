@@ -179,6 +179,7 @@ function Header() {
                   links={[
                     { to: '/admin', label: 'Publish Content', desc: 'Upload games & resources', icon: 'upload' },
                     { to: '/admin?tab=bookings', label: 'Bookings', desc: 'Lesson requests inbox', icon: 'calendar' },
+                    { to: '/admin?tab=homework', label: 'Homework', desc: 'Assignments & completions', icon: 'graduation' },
                   ]}
                 />
                 <div className="menu-sep" />
@@ -243,6 +244,7 @@ function Header() {
               <ul>
                 <li><Link to="/admin" className="m-sub"><Icon name="upload" /> Publish Content</Link></li>
                 <li><Link to="/admin?tab=bookings" className="m-sub"><Icon name="calendar" /> Bookings</Link></li>
+                <li><Link to="/admin?tab=homework" className="m-sub"><Icon name="graduation" /> Homework</Link></li>
                 <li>
                   <button type="button" className="m-sub" onClick={() => signOut()}>
                     <Icon name="logout" /> Sign out

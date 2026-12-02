@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import staticGames from 'virtual:static-games';
 import Icon from '../components/Icon';
 import { EmptyState } from '../components/ui';
@@ -25,12 +25,17 @@ const SANDBOX_UNTRUSTED = 'allow-scripts allow-forms allow-popups allow-modals a
 
 export default function GamePlayer({ section = 'games' }: { section?: Section }) {
   const { gameId = '' } = useParams();
+  const [params] = useSearchParams();
+  // Opened from a homework link: Back returns to the assignment.
+  const hwCode = /^[A-Za-z0-9]{6,20}$/.test(params.get('hw') ?? '') ? params.get('hw') : null;
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [runId, setRunId] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const playerRef = useRef<HTMLDivElement>(null);
-  const back = section === 'games' ? { to: '/games', label: 'Back to Arcade' } : { to: '/resources', label: 'Back to Resources' };
+  const back = hwCode
+    ? { to: `/homework/${hwCode}`, label: 'Back to homework' }
+    : section === 'games' ? { to: '/games', label: 'Back to Arcade' } : { to: '/resources', label: 'Back to Resources' };
 
   useEffect(() => {
     let cancelled = false;

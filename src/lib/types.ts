@@ -60,3 +60,35 @@ export function playerRoute(item: ContentItem): string | null {
   if (item.section === 'games') return `/games/${item.id}`;
   return isPlayable(item) ? `/resources/${item.id}` : null;
 }
+
+export type HomeworkStatus = 'assigned' | 'completed';
+
+export interface Homework {
+  id: string;
+  created_at: string;
+  code: string;
+  item_id: string | null;
+  local_slug: string | null;
+  item_title: string;
+  student_name: string;
+  instructions: string | null;
+  due_date: string | null; // YYYY-MM-DD
+  opened_at: string | null;
+  status: HomeworkStatus;
+  completed_at: string | null;
+  student_note: string | null;
+}
+
+/** What a student sees (from the get_homework function). */
+export interface HomeworkView {
+  code: string;
+  item_title: string;
+  student_name: string;
+  instructions: string | null;
+  due_date: string | null;
+  status: HomeworkStatus;
+  completed_at: string | null;
+  local_slug: string | null;
+  /** null when the item was deleted or unpublished. */
+  item: Pick<ContentItem, 'id' | 'section' | 'title' | 'description' | 'level' | 'resource_type' | 'file_url' | 'external_url' | 'cover_url' | 'repo_url'> | null;
+}
